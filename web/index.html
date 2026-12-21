@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="ar" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<link rel="icon" href="data:," />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>محلل المشاريع</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Alexandria:wght@500;600;700&family=Readex+Pro:wght@300;400;500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+<!-- ===================== شاشة القفل ===================== -->
+<section id="pin-screen" class="pin-screen">
+  <div class="pin-card">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26"><path d="M4 7l8-4 8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 3v18M4 7l8 4 8-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      </div>
+      <h1>محلل المشاريع</h1>
+      <p class="muted">ملفاتك من Obsidian و Notion، وتحليل بالذكاء الاصطناعي</p>
+    </div>
+
+    <form id="pin-form" autocomplete="off">
+      <label for="pin-input">ادخل الـPIN</label>
+      <input id="pin-input" type="password" inputmode="numeric" maxlength="12" autocomplete="off" spellcheck="false" placeholder="PIN" />
+      <button class="btn primary wide" type="submit" id="pin-submit">دخول</button>
+      <p id="pin-error" class="error" hidden></p>
+      <p id="pin-hint" class="hint" hidden>الـPIN الافتراضي <b>441988</b> — غيّره من الإعدادات بعد الدخول.</p>
+    </form>
+
+    <p class="foot">بيشتغل على جهازك بس — 127.0.0.1</p>
+  </div>
+</section>
+
+<!-- ===================== التطبيق ===================== -->
+<div id="app" hidden>
+  <header class="topbar">
+    <div class="topbar-side">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 7l8-4 8 4v10l-8 4-8-4V7z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3v18M4 7l8 4 8-4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+      </div>
+      <div class="topbar-titles">
+        <h1>محلل المشاريع</h1>
+        <p id="vault-caption" class="muted tiny">—</p>
+      </div>
+    </div>
+    <div class="topbar-side">
+      <button id="theme-btn" class="icon-btn" title="الوضع الليلي/النهاري" aria-label="الوضع الليلي/النهاري">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="settings-btn" class="icon-btn" title="الإعدادات" aria-label="الإعدادات">
+        <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 15a1.7 1.7 0 00.3 1.9l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.9-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.9.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.9 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.9.3H10a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.9-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.9V10a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+      </button>
+      <button id="logout-btn" class="icon-btn" title="قفل الجلسة" aria-label="قفل الجلسة">
+        <svg viewBox="0 0 24 24" width="18" height="18"><rect x="4" y="10" width="16" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 018 0v3" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="segmented" id="source-tabs" role="tablist">
+        <button data-source="obsidian" class="active" role="tab">Obsidian</button>
+        <button data-source="notion" role="tab">Notion</button>
+      </div>
+      <div class="search-wrap">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="1.8"/></svg>
+        <input id="search" class="search" placeholder="دوّر على ملف أو مجلد…" />
+      </div>
+      <div id="source-message" class="notice" hidden></div>
+      <div id="items" class="items" aria-live="polite"></div>
+    </aside>
+
+    <section class="content">
+      <div id="empty" class="empty">
+        <div class="empty-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="34" height="34"><path d="M4 5h7l2 2h7v12H4z" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 12h8M8 15.5h5" stroke="currentColor" stroke-width="1.5"/></svg>
+        </div>
+        <h2>اختار حاجة وابدأ التحليل</h2>
+        <p class="muted">اختار تقرير، أو مجلد مشروع، أو أي ملف من القائمة، وبعدين اضغط <b>تحليل</b>.</p>
+      </div>
+
+      <div id="running" class="running" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p id="running-stage">بجهز…</p>
+        <div class="bar"><span id="running-bar"></span></div>
+      </div>
+
+      <div id="analysis" class="analysis" hidden>
+        <div class="analysis-head">
+          <div class="analysis-titles">
+            <p class="eyebrow" id="analysis-source">—</p>
+            <h2 id="analysis-title">—</h2>
+            <div class="chips" id="analysis-meta"></div>
+          </div>
+          <div class="ring" id="progress-ring">
+            <svg viewBox="0 0 120 120" width="120" height="120">
+              <circle cx="60" cy="60" r="52" class="ring-track" />
+              <circle cx="60" cy="60" r="52" class="ring-value" id="ring-value" />
+            </svg>
+            <div class="ring-label"><b id="progress-value">0%</b><span>تقدم</span></div>
+          </div>
+        </div>
+
+        <p class="note" id="progress-note"></p>
+
+        <div class="grid-2">
+          <article class="card next-task">
+            <h3>المهمة الجاية</h3>
+            <p class="task-title" id="next-title">—</p>
+            <p id="next-detail" class="muted"></p>
+            <p id="next-why" class="why"></p>
+          </article>
+          <article class="card">
+            <h3>ملخص سريع</h3>
+            <p id="summary-text"></p>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-head"><h3>قائمة المهام</h3><span class="pill soft" id="tasks-count">0</span></div>
+          <ol id="tasks-list" class="task-list"></ol>
+        </article>
+
+        <article class="card">
+          <h3>شرح مبسط</h3>
+          <p id="explain-simple" class="explain-simple"></p>
+          <div id="explain-sections" class="sections"></div>
+        </article>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>المخاطر</h3>
+            <ul id="risks-list" class="plain-list"></ul>
+          </article>
+          <article class="card">
+            <h3>التناقضات</h3>
+            <ul id="contradictions-list" class="plain-list"></ul>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-head"><h3>الملفات اللي اتقرت</h3><span class="pill soft" id="files-count">0</span></div>
+          <div id="files-list" class="file-chips"></div>
+          <p id="saved-path" class="muted tiny"></p>
+        </article>
+
+        <div class="analysis-actions">
+          <button id="download-json" class="btn ghost">تنزيل JSON</button>
+          <button id="reanalyze" class="btn">تحليل تاني</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="selection-bar" class="selection-bar" hidden>
+    <div class="sel-info">
+      <strong id="sel-title">—</strong>
+      <span id="sel-sub" class="muted tiny"></span>
+    </div>
+    <div class="sel-actions">
+      <select id="provider-select" class="select" title="المزود">
+        <option value="">المزود الافتراضي</option>
+        <option value="gemini">Gemini</option>
+        <option value="grok">Grok</option>
+      </select>
+      <button id="analyze-btn" class="btn primary">تحليل</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===================== الإعدادات ===================== -->
+<div id="settings-modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-head">
+      <h2 id="settings-title">الإعدادات</h2>
+      <button class="icon-btn" id="settings-close" aria-label="قفل">✕</button>
+    </div>
+
+    <div class="settings-body">
+      <nav class="settings-tabs" id="settings-tabs">
+        <button data-tab="security" class="active">الأمان</button>
+        <button data-tab="vault">الخزنة</button>
+        <button data-tab="notion">Notion</button>
+        <button data-tab="providers">المزودات</button>
+        <button data-tab="about">عن التطبيق</button>
+      </nav>
+
+      <div class="settings-panes">
+        <!-- الأمان -->
+        <section class="pane active" data-pane="security">
+          <h3>تغيير الـPIN</h3>
+          <p class="muted small" id="pin-state"></p>
+          <div class="field"><label>الـPIN الحالي</label><input id="pin-current" type="password" inputmode="numeric" autocomplete="off" /></div>
+          <div class="field"><label>الـPIN الجديد</label><input id="pin-new" type="password" inputmode="numeric" autocomplete="off" /></div>
+          <div class="field"><label>تأكيد الـPIN الجديد</label><input id="pin-confirm" type="password" inputmode="numeric" autocomplete="off" /></div>
+          <p class="error" id="pin-msg" hidden></p>
+          <button class="btn primary" id="pin-save">حفظ الـPIN</button>
+        </section>
+
+        <!-- الخزنة -->
+        <section class="pane" data-pane="vault">
+          <h3>مجلد Obsidian</h3>
+          <div class="field">
+            <label>مسار الخزنة</label>
+            <input id="vault-path" dir="ltr" placeholder="C:/Users/me/Documents/Obsidian/MyVault" />
+            <span class="muted tiny">الفولدر اللي فيه ملفات Obsidian (فيه مجلد .obsidian).</span>
+          </div>
+          <div class="field">
+            <label>فولدر التقارير جوه الخزنة</label>
+            <input id="reports-dir" dir="ltr" placeholder="_reports" />
+          </div>
+          <button class="btn primary" id="vault-save">حفظ</button>
+        </section>
+
+        <!-- Notion -->
+        <section class="pane" data-pane="notion">
+          <h3>Notion</h3>
+          <p class="muted small">اعمل integration من notion.so/my-integrations، وشارك كل صفحة معاه (Share → Connections).</p>
+          <div class="field">
+            <label>التوكن</label>
+            <input id="notion-token" dir="ltr" type="password" autocomplete="off" placeholder="ntn_… أو secret_…" />
+            <span class="muted tiny" id="notion-token-state"></span>
+          </div>
+          <div class="field">
+            <label>الصفحات (ID في كل سطر)</label>
+            <textarea id="notion-pages" dir="ltr" rows="3" placeholder="1a2b3c4d5e6f7890a1b2c3d4e5f67890"></textarea>
+          </div>
+          <div class="field">
+            <label>قواعد البيانات (ID في كل سطر)</label>
+            <textarea id="notion-dbs" dir="ltr" rows="2"></textarea>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="notion-save">حفظ</button>
+            <button class="btn ghost" id="notion-clear">مسح التوكن</button>
+          </div>
+        </section>
+
+        <!-- المزودات -->
+        <section class="pane" data-pane="providers">
+          <div class="provider" data-provider="gemini">
+            <div class="provider-head">
+              <div>
+                <h3>Gemini</h3>
+                <p class="muted tiny">مفاتيح من aistudio.google.com/apikey</p>
+              </div>
+              <div class="field inline">
+                <label>الموديل</label>
+                <input class="model-input" id="model-gemini" dir="ltr" />
+              </div>
+            </div>
+            <div class="keys" id="keys-gemini"></div>
+            <div class="add-key">
+              <input class="key-input" data-provider="gemini" dir="ltr" type="password" placeholder="الصق المفتاح هنا" autocomplete="off" />
+              <input class="key-label" data-provider="gemini" placeholder="اسم للمفتاح (اختياري)" />
+              <button class="btn" data-add-key="gemini">إضافة</button>
+            </div>
+          </div>
+
+          <div class="provider" data-provider="grok">
+            <div class="provider-head">
+              <div>
+                <h3>Grok (xAI)</h3>
+                <p class="muted tiny">مفاتيح من console.x.ai</p>
+              </div>
+              <div class="field inline">
+                <label>الموديل</label>
+                <input class="model-input" id="model-grok" dir="ltr" />
+              </div>
+            </div>
+            <div class="keys" id="keys-grok"></div>
+            <div class="add-key">
+              <input class="key-input" data-provider="grok" dir="ltr" type="password" placeholder="الصق المفتاح هنا" autocomplete="off" />
+              <input class="key-label" data-provider="grok" placeholder="اسم للمفتاح (اختياري)" />
+              <button class="btn" data-add-key="grok">إضافة</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>المزود الأساسي</label>
+            <select id="active-provider" class="select wide">
+              <option value="gemini">Gemini</option>
+              <option value="grok">Grok</option>
+            </select>
+            <span class="muted tiny">لو مفتاح فشل، الأداة بتجرب المفتاح اللي بعده، وبعدين المزود التاني لوحده.</span>
+          </div>
+        </section>
+
+        <!-- عن -->
+        <section class="pane" data-pane="about">
+          <h3>محلل المشاريع</h3>
+          <p class="muted small" id="about-version"></p>
+          <ul class="plain-list">
+            <li>بيشتغل محلي على 127.0.0.1 — مش مفتوح على الشبكة.</li>
+            <li>المفاتيح والإعدادات في ملف بره الريبو بصلاحيات 0600.</li>
+            <li>الـPIN متخزن hashed، مش نص صريح.</li>
+            <li>التقارير بتتحفظ في فولدر التقارير جوه الخزنة.</li>
+          </ul>
+          <p class="muted small">الـCLI القديم لسه شغال: <code dir="ltr">python3 analyze.py --help</code></p>
+        </section>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

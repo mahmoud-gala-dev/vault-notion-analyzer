@@ -116,3 +116,120 @@ def synthesis_prompt(project: str, partials: List[Dict[str, Any]], files_count: 
 التحليلات الجزئية:
 {body}
 """
+
+
+# --------------------------------------------------------------- واجهة الويب
+def gui_schema() -> Dict[str, Any]:
+    """مخطط رد الموديل للواجهة: مهام + نسبة تقدم + شرح مبسط بأمثلة."""
+    def item(extra: Dict[str, Any] = None, required: List[str] = None) -> Dict[str, Any]:
+        properties = {
+            "title": {"type": "string", "description": "عنوان قصير"},
+            "detail": {"type": "string", "description": "شرح مختصر بدليل من الملفات"},
+        }
+        if extra:
+            properties.update(extra)
+        return {"type": "object", "properties": properties, "required": required or ["title", "detail"]}
+
+    return {
+        "type": "object",
+        "properties": {
+            "summary": {"type": "string", "description": "ملخص المشروع في ٣-٦ أسطر"},
+            "progress_percent": {
+                "type": "integer",
+                "description": "نسبة تقدم المشروع من 0 لـ100 بناءً على أدلة الملفات",
+            },
+            "progress_reason": {"type": "string", "description": "ليه النسبة دي؟ سطرين بالكتير"},
+            "next_task": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "detail": {"type": "string"},
+                    "why": {"type": "string", "description": "ليه دي أهم خطوة جاية"},
+                },
+                "required": ["title", "detail", "why"],
+            },
+            "tasks": {
+                "type": "array",
+                "description": "قائمة المهام مرتبة بالأهم",
+                "items": item({"priority": {"type": "string", "description": "عالية أو متوسطة أو منخفضة"}},
+                              ["title", "detail", "priority"]),
+            },
+            "risks": {
+                "type": "array",
+                "items": item({"severity": {"type": "string"}}, ["title", "detail", "severity"]),
+            },
+            "contradictions": {
+                "type": "array",
+                "items": item({"sources": {"type": "array", "items": {"type": "string"}}}),
+            },
+            "explanation": {
+                "type": "object",
+                "description": "شرح مبسط جدًا لشخص مش تقني",
+                "properties": {
+                    "simple": {"type": "string", "description": "شرح المشروع كأنك بتحكيه لصاحبك، ٣-٥ أسطر"},
+                    "sections": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string"},
+                                "text": {"type": "string", "description": "شرح مبسط"},
+                                "example": {"type": "string", "description": "مثال ملموس من المشروع"},
+                            },
+                            "required": ["title", "text", "example"],
+                        },
+                    },
+                },
+                "required": ["simple", "sections"],
+            },
+            "suggestions": {"type": "array", "items": item()},
+        },
+        "required": ["summary", "progress_percent", "progress_reason", "next_task", "tasks",
+                     "risks", "contradictions", "explanation", "suggestions"],
+    }
+
+
+GUI_RULES = """قواعد لازم تلتزم بيها:
+- اكتب بالعربي المصري البسيط، من غير كلام منمق ولا مصطلحات معقدة.
+- اعتمد على المحتوى اللي تحت بس، ومتخترعش حاجة مش موجودة.
+- نسبة التقدم لازم يكون ليها سبب مكتوب في الملفات (مهام خلصت مقابل مهام لسه).
+- الشرح المبسط لشخص مش تقني: جمل قصيرة، وأمثلة من الحياة أو من المشروع نفسه.
+- كل قسم في الشرح لازم معاه مثال ملموس، مش كلام عام.
+- رجّع JSON صالح بس."""
+
+
+def gui_prompt(project: str, content: str, index: int = 1, total: int = 1) -> str:
+    scope = f"دي القطعة {index} من {total} من ملفات «{project}»." if total > 1 else f"دي ملفات «{project}»."
+    return f"""أنت مساعد بيشرح حالة مشروع لصاحبه. {scope}
+
+المطلوب:
+1. summary: ملخص المشروع.
+2. progress_percent: نسبة تقدم من 0 لـ100، و progress_reason: سبب النسبة.
+3. next_task: أهم خطوة واحدة جاية (عنوان + تفاصيل + ليه هي الأهم).
+4. tasks: قائمة المهام مرتبة، كل مهمة بأولوية.
+5. risks و contradictions و suggestions.
+6. explanation: شرح مبسط جدًا (simple) + أقسام (sections) كل قسم عنوان وشرح ومثال.
+
+{GUI_RULES}
+
+المحتوى:
+{content}
+"""
+
+
+def gui_synthesis_prompt(project: str, partials: List[Dict[str, Any]], files_count: int, chunks: int) -> str:
+    import json
+
+    return f"""أنت مساعد بيشرح حالة مشروع لصاحبه. تحت {chunks} تحليلات جزئية لمشروع «{project}»
+من {files_count} مستند. ادمجهم في تحليل واحد متماسك من غير تكرار.
+
+- نسبة التقدم لازم تكون للمشروع كله، مش لقطعة.
+- المهمة الجاية واحدة بس، وهي الأهم على مستوى المشروع.
+- ادمج المهام المتشابهة، وخلي الشرح المبسط شامل.
+- حافظ على نفس المفاتيح والشكل.
+
+{GUI_RULES}
+
+التحليلات الجزئية:
+{json.dumps(partials, ensure_ascii=False, indent=1)}
+"""
