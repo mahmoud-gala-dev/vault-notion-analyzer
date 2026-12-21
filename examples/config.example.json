@@ -1,0 +1,34 @@
+{
+  "obsidian": {
+    "vault_path": "C:/Users/mrbea/Documents/Obsidian/MyVault",
+    "reports_dir": "_reports",
+    "max_file_chars": 40000
+  },
+  "notion": {
+    "token_env": "NOTION_TOKEN",
+    "token": "",
+    "pages": [],
+    "databases": [],
+    "search_query": "",
+    "max_items": 20
+  },
+  "ai": {
+    "model": "gemini-2.5-flash",
+    "api_key_env": "GEMINI_API_KEY",
+    "max_chars_per_chunk": 60000,
+    "temperature": 0.2
+  },
+  "projects": {
+    "med-cmms": {
+      "source": "obsidian",
+      "folder": "Projects/med-cmms",
+      "tags": ["med-cmms"]
+    },
+    "mazadat": {
+      "source": "both",
+      "path_contains": ["mazadat"],
+      "notion_pages": ["00000000-0000-0000-0000-000000000000"],
+      "notion_databases": []
+    }
+  }
+}

@@ -1,0 +1,25 @@
+# الإعدادات المحلية (فيها مسارات وأحيانًا توكن Notion)
+config.json
+config.local.json
+*.local.json
+
+# الأسرار
+.env
+.env.*
+*.key
+secrets.json
+token*.txt
+
+# مخرجات التشغيل
+reports/
+_reports/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.DS_Store
+Thumbs.db
+
+# بيئة التطوير
+.vscode/
+.idea/
