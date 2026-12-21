@@ -197,7 +197,8 @@ class GuiTests(unittest.TestCase):
 
         reports = list((self.vault / "_reports").glob("nile-tracker-*.md"))
         self.assertTrue(reports)
-        text = reports[-1].read_text(encoding="utf-8")
+        newest = max(reports, key=lambda path: path.stat().st_mtime)
+        text = newest.read_text(encoding="utf-8")
         self.assertIn("المهمة الجاية", text)
 
     def test_4_switch_primary_key(self):
