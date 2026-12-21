@@ -20,6 +20,8 @@ from typing import Any, Dict, Optional, Tuple
 
 from .. import __version__
 from . import service
+from .docs_scan import DEFAULT_EXCLUDES, scan_folder
+from .obsidian_rest import ObsidianRestClient, ObsidianRestError
 from .auth import LoginThrottle, Sessions, hash_pin, validate_pin_format, verify_pin
 from .providers import PROVIDERS, ProviderError, ProviderPool
 from .store import Store, new_key_id, public_settings
@@ -58,6 +60,7 @@ class App:
             self.running += 1
             self.jobs[job_id] = {"status": "running", "stage": "بدأنا…", "percent": 0, "result": None, "error": ""}
 
+        self.reload()  # نقرا آخر إعدادات من الملف قبل ما نبني النسخة
         snapshot = json.loads(json.dumps(self.settings))  # نسخة مستقلة للثيرد
 
         def worker() -> None:
@@ -241,6 +244,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._test_key(body)
             if path == "/api/models":
                 return self._fetch_models(body)
+            if path == "/api/obsidian/scan":
+                return self._scan_folder(body)
+            if path == "/api/obsidian/pick":
+                return self._pick_folder()
+            if path == "/api/obsidian/test":
+                return self._rest_test(body)
+            if path == "/api/obsidian/vault":
+                return self._rest_vault(body)
             if path == "/api/analyze":
                 return self._analyze(body)
         except (ValueError, ProviderError) as exc:
@@ -398,6 +409,91 @@ class Handler(BaseHTTPRequestHandler):
             "latency_ms": info.get("latency_ms", 0), "model_ok": info.get("model_ok", False),
         }})
 
+    def _pick_folder(self) -> None:
+        """بيفتح نافذة اختيار فولدر من النظام ويرجع المسار الحقيقي."""
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+        except ImportError:
+            return self._json(200, {"ok": True, "cancelled": True,
+                                    "error": "مكتبة الواجهة (tkinter) مش متاحة في بايثون ده، فاكتب المسار يدوي."})
+
+        holder: Dict[str, Any] = {}
+
+        def choose() -> None:
+            try:
+                root = tk.Tk()
+                root.withdraw()
+                root.attributes("-topmost", True)
+                holder["path"] = filedialog.askdirectory(title="اختار فولدر التوثيق")
+                root.destroy()
+            except Exception as exc:  # noqa: BLE001
+                holder["error"] = str(exc)
+
+        thread = threading.Thread(target=choose, daemon=True)
+        thread.start()
+        thread.join(timeout=180)
+        if thread.is_alive():
+            return self._json(200, {"ok": True, "cancelled": True, "error": "نافذة الاختيار مفتوحة من غير رد."})
+        if holder.get("error"):
+            return self._json(200, {"ok": True, "cancelled": True,
+                                    "error": "مش قادر أفتح نافذة الاختيار هنا: " + holder["error"]})
+        if not holder.get("path"):
+            return self._json(200, {"ok": True, "cancelled": True})
+        return self._json(200, {"ok": True, "cancelled": False, "path": holder["path"]})
+
+    def _scan_folder(self, body: Dict[str, Any]) -> None:
+        path = str(body.get("path") or "").strip()
+        if not path:
+            return self._error(400, "اكتب مسار الفولدر الأول.")
+        excludes = body.get("excludes")
+        if isinstance(excludes, str):
+            excludes = [line for line in excludes.splitlines() if line.strip()]
+        result = scan_folder(path, excludes=excludes or [])
+        # مش بنبعت نص الملفات كله للواجهة، بس الإحصاءات
+        result["documents"] = [
+            {k: v for k, v in item.items() if k != "text"} for item in result["documents"]
+        ]
+        result["default_excludes"] = DEFAULT_EXCLUDES
+        return self._json(200, {"ok": True, "scan": result})
+
+    def _rest_client(self, body: Dict[str, Any]) -> ObsidianRestClient:
+        settings = self.app.reload().get("obsidian_rest") or {}
+        base_url = str(body.get("base_url") or settings.get("base_url") or "").strip()
+        api_key = str(body.get("api_key") or "").strip() or settings.get("api_key") or ""
+        return ObsidianRestClient(base_url, api_key)
+
+    def _rest_test(self, body: Dict[str, Any]) -> None:
+        client = self._rest_client(body)
+        try:
+            status = client.status()
+            name = client.vault_name()
+            paths = client.list_paths()
+        except ObsidianRestError as exc:
+            return self._json(200, {"ok": True, "connected": False, "error": str(exc)})
+        return self._json(200, {
+            "ok": True, "connected": True,
+            "vault_name": name or "الخزنة",
+            "files": len(paths),
+            "service": status.get("service", ""),
+        })
+
+    def _rest_vault(self, body: Dict[str, Any]) -> None:
+        client = self._rest_client(body)
+        try:
+            paths = client.list_paths()
+        except ObsidianRestError as exc:
+            return self._json(200, {"ok": True, "connected": False, "error": str(exc)})
+        folders: Dict[str, int] = {}
+        for path in paths:
+            if not path.lower().endswith((".md", ".markdown")):
+                continue
+            parent = path.rsplit("/", 1)[0] if "/" in path else "."
+            folders[parent] = folders.get(parent, 0) + 1
+        items = sorted(({"path": key, "docs": value} for key, value in folders.items()),
+                       key=lambda item: (-item["docs"], item["path"]))
+        return self._json(200, {"ok": True, "connected": True, "files": len(paths), "folders": items})
+
     def _fetch_models(self, body: Dict[str, Any]) -> None:
         provider = str(body.get("provider") or "")
         pool = ProviderPool(self.app.reload())
@@ -420,7 +516,7 @@ class Handler(BaseHTTPRequestHandler):
         kind = str(body.get("kind") or "")
         item_id = str(body.get("id") or "")
         provider = body.get("provider") or None
-        if source not in ("obsidian", "notion"):
+        if source not in ("obsidian", "notion", "local", "obsidian-rest"):
             return self._error(400, "اختار مصدر أول.")
         if not item_id:
             return self._error(400, "اختار عنصر للتحليل.")

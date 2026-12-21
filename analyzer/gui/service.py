@@ -13,6 +13,8 @@ from ..config import NotionConfig, ObsidianConfig
 from ..prompts import gui_prompt, gui_schema, gui_synthesis_prompt
 from ..sources import Document
 from ..sources import notion as notion_source
+from .docs_scan import scan_folder
+from .obsidian_rest import ObsidianRestClient, ObsidianRestError
 from ..sources import obsidian as obsidian_source
 from .providers import ProviderError, ProviderPool
 
@@ -275,6 +277,56 @@ def collect(settings: Dict[str, Any], source: str, kind: str, item_id: str
             document = client.database_markdown(item_id)
             return [document], [], document.title
         raise ValueError("نوع العنصر مش معروف.")
+
+    if source == "local":
+        path = item_id
+        if kind == "docs-file":
+            target = Path(path).expanduser()
+            if not target.is_file():
+                raise ValueError("الملف مش موجود.")
+            if target.suffix.lower() == ".pdf":
+                from ..pdf import extract_text
+                text, method = extract_text(str(target))
+                if not text.strip():
+                    raise ValueError("الـPDF ده من غير نص (صور).")
+            else:
+                text = target.read_text(encoding="utf-8", errors="replace")
+            document = Document("local", str(target), target.name, text, {"path": str(target)})
+            return [document], [], target.stem
+
+        scan = scan_folder(path, excludes=(settings.get("obsidian") or {}).get("excludes") or [])
+        if not scan["documents"]:
+            raise ValueError("مفيش توثيق (md أو pdf) في الفولدر ده.")
+        documents = [
+            Document("local", item["path"], Path(item["path"]).name, item["text"],
+                     {"path": item["path"], "kind": item["kind"]})
+            for item in scan["documents"]
+        ]
+        label = Path(path).expanduser().name or "فولدر"
+        return documents, scan["warnings"], label
+
+    if source == "obsidian-rest":
+        cfg = settings.get("obsidian_rest") or {}
+        client = ObsidianRestClient(cfg.get("base_url") or "", cfg.get("api_key") or "")
+        try:
+            paths = client.list_paths()
+            if kind == "rest-file":
+                text = client.read_text(item_id)
+                return [Document("obsidian", item_id, Path(item_id).name, text, {})], [], Path(item_id).stem
+            prefix = item_id.strip("/")
+            selected = [p for p in paths if p.lower().endswith((".md", ".markdown"))
+                        and (not prefix or prefix == "." or p.startswith(prefix + "/") or p.startswith(prefix))]
+            documents = []
+            for path in selected[:200]:
+                try:
+                    documents.append(Document("obsidian", path, Path(path).name, client.read_text(path), {}))
+                except ObsidianRestError:
+                    continue
+            if not documents:
+                raise ValueError("مفيش ملفات Markdown في الفولدر ده على الخزنة.")
+            return documents, [], prefix or "الخزنة"
+        except ObsidianRestError as exc:
+            raise ValueError(str(exc))
 
     raise ValueError("المصدر مش معروف.")
 

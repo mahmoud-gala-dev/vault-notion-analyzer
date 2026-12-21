@@ -23,7 +23,8 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "version": 1,
     "pin": {"hash": "", "is_default": True, "updated_at": ""},
     "theme": "auto",
-    "obsidian": {"vault_path": "", "reports_dir": "_reports"},
+    "obsidian": {"vault_path": "", "reports_dir": "_reports", "excludes": []},
+    "obsidian_rest": {"base_url": "http://127.0.0.1:27123", "api_key": ""},
     "notion": {"token": "", "pages": [], "databases": []},
     "providers": {
         "gemini": {"model": "gemini-2.5-flash", "keys": []},
@@ -108,6 +109,11 @@ def public_settings(data: Dict[str, Any]) -> Dict[str, Any]:
     out.pop("pin", None)
     out["pin_is_default"] = bool(data.get("pin", {}).get("is_default", True))
     out["pin_updated_at"] = data.get("pin", {}).get("updated_at", "")
+
+    rest = out.setdefault("obsidian_rest", {})
+    rest["api_key_set"] = bool((data.get("obsidian_rest") or {}).get("api_key"))
+    rest["api_key_hint"] = mask_key((data.get("obsidian_rest") or {}).get("api_key", "")) if rest["api_key_set"] else ""
+    rest.pop("api_key", None)
 
     notion = out.setdefault("notion", {})
     notion["token_set"] = bool((data.get("notion") or {}).get("token"))

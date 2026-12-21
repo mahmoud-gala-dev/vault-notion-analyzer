@@ -8,6 +8,7 @@
     source: "obsidian",
     selected: null,
     rows: [],
+    localScan: null,
     jobId: null,
     timer: null,
     result: null,
@@ -31,6 +32,12 @@
       node.append(typeof child === "string" ? document.createTextNode(child) : child);
     }
     return node;
+  }
+
+  function humanChars(count) {
+    if (count >= 1e6) return (count / 1e6).toFixed(1) + "M";
+    if (count >= 1000) return (count / 1000).toFixed(1) + "K";
+    return String(count);
   }
 
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
@@ -150,6 +157,10 @@
     const notice = $("#source-message");
     clear(box);
 
+    if (state.source === "obsidian" && state.localScan) {
+      renderLocalScan(box);
+    }
+
     const source = state.sources[state.source];
     if (!source) return;
 
@@ -262,7 +273,7 @@
       const data = await api("/api/analyze", {
         method: "POST",
         body: {
-          source: state.source,
+          source: state.selected.source || state.source,
           kind: state.selected.kind,
           id: state.selected.id,
           provider,
@@ -464,11 +475,142 @@
     };
   }
 
+
+  // ------------------------------------------------- فولدر توثيق من الجهاز
+  function renderLocalScan(box) {
+    const scan = state.localScan;
+    if (!scan) return;
+    const folders = scan.folders || [];
+    if (folders.length) {
+      box.append(el("div", {
+        class: "group-title",
+        text: `فولدرات فيها توثيق · ${scan.total_docs} ملف · ${humanChars(scan.total_chars)}`,
+      }));
+      for (const folder of folders) {
+        const item = {
+          id: folder.path || ".",
+          title: folder.name || folder.path,
+          subtitle: `${folder.docs} مستند · ${humanChars(folder.chars)}`,
+          kind: "docs-folder",
+          source: "local",
+        };
+        box.append(el("button", {
+          class: "item" + (state.selected && state.selected.id === item.id ? " selected" : ""),
+          type: "button",
+          onclick: () => selectItem(item),
+          ondblclick: () => { selectItem(item); analyze(); },
+        }, [
+          el("span", { class: "item-icon", text: "▸" }),
+          el("span", { class: "item-text" }, [
+            el("span", { class: "item-title", text: item.title }),
+            el("span", { class: "item-sub", text: item.subtitle }),
+          ]),
+          el("span", { class: "folder-badge docs", text: folder.docs + " 📄" }),
+        ]));
+      }
+    }
+
+    const excluded = scan.excluded || [];
+    if (excluded.length) {
+      box.append(el("div", { class: "group-title", text: `مستثنى · ${excluded.length}` }));
+      for (const folder of excluded) {
+        box.append(el("div", { class: "item", title: "اتخطى بقائمة الاستثناء" }, [
+          el("span", { class: "item-icon", text: "✕" }),
+          el("span", { class: "item-text" }, [
+            el("span", { class: "item-title", text: folder.path }),
+            el("span", { class: "item-sub", text: folder.docs_inside ? `${folder.docs_inside} ملف توثيق جواه (اتخطى)` : "مفيش توثيق جواه" }),
+          ]),
+          el("span", { class: "folder-badge excluded", text: "مستثنى" }),
+        ]));
+      }
+    }
+  }
+
+  async function pickFolder() {
+    const status = $("#folder-status");
+    status.hidden = false;
+    status.textContent = "بفتح نافذة اختيار الفولدر…";
+    try {
+      const data = await api("/api/obsidian/pick", { method: "POST", body: {} });
+      if (data.cancelled) {
+        status.textContent = data.error || "اتلغى الاختيار.";
+        return;
+      }
+      $("#folder-path").value = data.path;
+      $("#folder-chosen").hidden = false;
+      $("#folder-chosen").textContent = "المسار: " + data.path;
+      $("#folder-load").disabled = false;
+      status.hidden = true;
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  }
+
+  async function loadFolder() {
+    const path = $("#folder-path").value.trim();
+    const status = $("#folder-status");
+    if (!path) return toast("اكتب مسار الفولدر الأول.");
+    const excludes = $("#folder-excludes").value.split("\n").map((line) => line.trim()).filter(Boolean);
+    status.hidden = false;
+    status.textContent = "بقرا الفولدر…";
+    try {
+      const data = await api("/api/obsidian/scan", { method: "POST", body: { path, excludes } });
+      state.localScan = data.scan;
+      const scan = data.scan;
+      if (!scan.exists) {
+        status.textContent = "المسار مش موجود: " + scan.root;
+        return;
+      }
+      status.textContent = `${scan.total_docs} مستند في ${scan.folders.length} فولدر · ${humanChars(scan.total_chars)} حرف` +
+        (scan.excluded.length ? ` · ${scan.excluded.length} فولدر مستثنى` : "");
+      state.selected = null;
+      $("#selection-bar").hidden = true;
+      renderItems();
+    } catch (err) {
+      status.textContent = err.message;
+    }
+  }
+
+  async function saveRest() {
+    try {
+      await saveSettings({ obsidian_rest: { base_url: $("#rest-url").value.trim(), api_key: $("#rest-key").value.trim() } });
+      await loadSettings();
+      toast("اتحفظ");
+    } catch (err) { toast(err.message); }
+  }
+
+  async function testRest() {
+    const box = $("#rest-result");
+    box.hidden = false;
+    box.textContent = "بجرب الاتصال…";
+    try {
+      const data = await api("/api/obsidian/test", {
+        method: "POST",
+        body: { base_url: $("#rest-url").value.trim(), api_key: $("#rest-key").value.trim() },
+      });
+      if (!data.connected) {
+        box.textContent = "مش متصل: " + data.error;
+        box.className = "tiny error";
+        return;
+      }
+      box.className = "tiny";
+      box.textContent = `متصل بخزنة «${data.vault_name}» — ${data.files} ملف.`;
+    } catch (err) {
+      box.textContent = err.message;
+      box.className = "tiny error";
+    }
+  }
+
   // ---------------------------------------------------------------- إعدادات
   function fillSettingsForm() {
     const s = state.settings || {};
     $("#vault-path").value = (s.obsidian || {}).vault_path || "";
     $("#reports-dir").value = (s.obsidian || {}).reports_dir || "_reports";
+    $("#rest-url").value = (s.obsidian_rest || {}).base_url || "http://127.0.0.1:27123";
+    $("#rest-key").value = "";
+    $("#rest-state").textContent = (s.obsidian_rest || {}).api_key_set
+      ? "متسجل: " + (s.obsidian_rest.api_key_hint || "") + " — سيب الخانة فاضية لو مش عايز تغيّره"
+      : "مفيش مفتاح متسجل";
     $("#notion-token").value = "";
     $("#notion-token-state").textContent = (s.notion || {}).token_set
       ? "متسجل: " + (s.notion.token_hint || "") + " — سيب الخانة فاضية لو مش عايز تغيّره"
@@ -651,6 +793,17 @@
     $$("#settings-tabs button").forEach((button) => {
       button.addEventListener("click", () => switchTab(button.dataset.tab));
     });
+
+    $("#folder-pick").addEventListener("click", pickFolder);
+    $("#folder-load").addEventListener("click", loadFolder);
+    $("#folder-path").addEventListener("input", () => {
+      $("#folder-load").disabled = !$("#folder-path").value.trim();
+    });
+    $("#folder-path").addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); loadFolder(); }
+    });
+    $("#rest-save").addEventListener("click", saveRest);
+    $("#rest-test").addEventListener("click", testRest);
 
     $("#vault-save").addEventListener("click", async () => {
       try {

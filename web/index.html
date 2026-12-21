@@ -66,6 +66,25 @@
         <button data-source="obsidian" class="active" role="tab">Obsidian</button>
         <button data-source="notion" role="tab">Notion</button>
       </div>
+      <div class="folder-block" id="folder-block">
+        <label class="tiny muted" for="folder-path">فولدر توثيق على الجهاز (md / pdf)</label>
+        <div class="folder-row">
+          <button class="btn primary small" id="folder-pick" type="button">اختار فولدر</button>
+          <button class="btn small" id="folder-load" type="button" disabled>تحميل</button>
+        </div>
+        <p class="tiny muted" id="folder-chosen" hidden></p>
+        <details class="excludes">
+          <summary class="tiny muted">أو اكتب المسار بنفسك</summary>
+          <input id="folder-path" dir="ltr" placeholder="D:/Projects/med-cmms/docs" />
+        </details>
+        <details class="excludes" open>
+          <summary class="tiny muted">استثناء فولدرات</summary>
+          <textarea id="folder-excludes" dir="ltr" rows="3" placeholder="node_modules&#10;.git&#10;assets/images"></textarea>
+          <span class="tiny muted">كل سطر فولدر (اسم أو مسار) بيتخطى هو وكل اللي تحته.</span>
+        </details>
+        <p class="tiny muted" id="folder-status" hidden></p>
+      </div>
+
       <div class="search-wrap">
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="1.8"/></svg>
         <input id="search" class="search" placeholder="دوّر على ملف أو مجلد…" />
@@ -214,6 +233,29 @@
             <input id="reports-dir" dir="ltr" placeholder="_reports" />
           </div>
           <button class="btn primary" id="vault-save">حفظ</button>
+
+          <hr class="sep" />
+          <h3>الاتصال بـObsidian (إضافة Local REST API)</h3>
+          <p class="muted small">
+            ده بيخلي البرنامج يقرا الخزنة لوحده من غير zip. نزّل الإضافة من
+            <a href="https://community.obsidian.md/plugins/obsidian-local-rest-api" target="_blank" rel="noopener noreferrer">صفحة الإضافة</a>،
+            فعّلها من Community plugins، وشغّل HTTP server، وبعدين انسخ الـAPI key من Settings → Local REST API.
+          </p>
+          <div class="field">
+            <label>عنوان الإضافة</label>
+            <input id="rest-url" dir="ltr" placeholder="http://127.0.0.1:27123" />
+            <span class="muted tiny">الافتراضي HTTP على 27123 (لازم تفعّل HTTP server)، أو HTTPS على 27124.</span>
+          </div>
+          <div class="field">
+            <label>الـAPI key</label>
+            <input id="rest-key" dir="ltr" type="password" autocomplete="off" placeholder="المفتاح من إعدادات الإضافة" />
+            <span class="muted tiny" id="rest-state"></span>
+          </div>
+          <div class="row">
+            <button class="btn primary" id="rest-save">حفظ</button>
+            <button class="btn" id="rest-test">اختبار الاتصال</button>
+          </div>
+          <p class="tiny" id="rest-result" hidden></p>
         </section>
 
         <!-- Notion -->
