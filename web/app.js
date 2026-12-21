@@ -418,6 +418,52 @@
     setTimeout(() => URL.revokeObjectURL(url), 2000);
   }
 
+
+  // ------------------------------------------------------------ جلب الموديلات
+  async function fetchModels(provider) {
+    const hint = $("#model-hint-" + provider);
+    const select = $("#model-select-" + provider);
+    hint.hidden = false;
+    hint.textContent = "بجيب الموديلات…";
+    select.hidden = true;
+    try {
+      const data = await api("/api/models", { method: "POST", body: { provider } });
+      if (data.error) throw new Error(data.error);
+      if (!data.models || !data.models.length) throw new Error("المزود رجع قائمة فاضية.");
+      hint.textContent = data.count + " موديل من مفتاح «" + (data.key_label || "") + "»";
+      renderModelSelect(provider, data.models, data.suggested);
+    } catch (err) {
+      hint.textContent = "مش قادر أجيب الموديلات: " + err.message + " — تقدر تكتب اسم الموديل بإيدك عادي.";
+    }
+  }
+
+  function renderModelSelect(provider, models, suggested) {
+    const select = $("#model-select-" + provider);
+    const input = $("#model-" + provider);
+    clear(select);
+    select.append(el("option", { value: "", text: "اختار موديل…" }));
+    models.forEach((model) => {
+      const suffix = (model.deprecated ? " (قديم)" : "") + (model.id === suggested ? " — مقترح" : "");
+      select.append(el("option", { value: model.id, text: model.id + suffix }));
+    });
+    select.hidden = false;
+    const current = (input.value || "").trim();
+    const exists = models.some((model) => model.id === current);
+    if (!exists && suggested) {
+      input.value = suggested;
+      state.settings.providers[provider].model = suggested;
+      saveSettings();
+    }
+    select.value = input.value.trim();
+    select.onchange = () => {
+      if (!select.value) return;
+      input.value = select.value;
+      state.settings.providers[provider].model = select.value;
+      saveSettings();
+      toast("الموديل اتغير لـ" + select.value);
+    };
+  }
+
   // ---------------------------------------------------------------- إعدادات
   function fillSettingsForm() {
     const s = state.settings || {};
@@ -652,6 +698,10 @@
         await saveSettings({ active_provider: event.target.value });
         toast("المزود الأساسي اتغير");
       } catch (err) { toast(err.message); }
+    });
+
+    $$("[data-fetch-models]").forEach((button) => {
+      button.addEventListener("click", () => fetchModels(button.dataset.fetchModels));
     });
 
     $$("[data-add-key]").forEach((button) => {

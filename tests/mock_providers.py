@@ -78,13 +78,16 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"models": [
                 {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
                 {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/gemini-1.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                {"name": "models/imagen-3.0", "supportedGenerationMethods": ["predict"]},
             ]})
         if path.startswith("/xai/"):
             key = _key_from(self.headers, "grok")
             err = _key_error(key)
             if err:
                 return self._json(err[1], err[0])
-            return self._json({"data": [{"id": "grok-4.7"}, {"id": "grok-4"}]})
+            return self._json({"data": [{"id": "grok-4.7"}, {"id": "grok-4"}, {"id": "grok-3-mini"}]})
         self._json({"error": "not found"}, 404)
 
     def do_POST(self):

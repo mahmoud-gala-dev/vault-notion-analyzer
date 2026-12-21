@@ -23,6 +23,11 @@ GROK_BASE = "https://api.x.ai/v1"
 COOLDOWN_SECONDS = 600
 _COOLDOWN: Dict[str, float] = {}
 
+# موديلات مش هتنفع للتحليل: embedding / صور / صوت / TTS
+_SKIP_MODEL = re.compile(r"embedding|embed|aqa|tts|imagen|image|veo|audio|live|native-audio", re.I)
+# مؤشرات إن الموديل قديم (بياخد وقت أطول أو بيتشال)
+_OLD_MODEL = re.compile(r"(^|[-/])(1\.0|1\.5|pro-vision|-00\d)([-/]|$)", re.I)
+
 
 class ProviderError(RuntimeError):
     """خطأ من مزود، مع نوعه عشان نعرف نكمل ولا نوقف."""
@@ -140,6 +145,19 @@ class GeminiProvider:
         parsed["_usage"] = data.get("usageMetadata", {})
         return parsed
 
+    def list_models(self, api_key: str, api_base: str = "") -> Dict[str, Any]:
+        """موديلات Gemini اللي بتدعم generateContent بس."""
+        base = (api_base or GEMINI_BASE).rstrip("/")
+        data = _request("GET", f"{base}/models?pageSize=1000", {"x-goog-api-key": api_key})
+        names = []
+        for model in data.get("models", []):
+            name = (model.get("name") or "").replace("models/", "")
+            methods = model.get("supportedGenerationMethods") or []
+            if not name or "generateContent" not in methods or _SKIP_MODEL.search(name):
+                continue
+            names.append(name)
+        return {"models": names}
+
     def test(self, api_key: str, model: str, api_base: str = "") -> Dict[str, Any]:
         base = (api_base or GEMINI_BASE).rstrip("/")
         data = _request("GET", f"{base}/models?pageSize=100", {"x-goog-api-key": api_key})
@@ -204,6 +222,18 @@ class GrokProvider:
         parsed["_usage"] = data.get("usage", {})
         return parsed
 
+
+    def list_models(self, api_key: str, api_base: str = "") -> Dict[str, Any]:
+        """موديلات xAI المتاحة للمفتاح ده."""
+        base = (api_base or GROK_BASE).rstrip("/")
+        data = _request("GET", f"{base}/models", {"Authorization": f"Bearer {api_key}"})
+        names = []
+        for model in data.get("data", []):
+            name = model.get("id") or ""
+            if name and not _SKIP_MODEL.search(name):
+                names.append(name)
+        return {"models": names}
+
     def test(self, api_key: str, model: str, api_base: str = "") -> Dict[str, Any]:
         base = (api_base or GROK_BASE).rstrip("/")
         data = _request("GET", f"{base}/models", {"Authorization": f"Bearer {api_key}"})
@@ -215,6 +245,19 @@ PROVIDERS = {"gemini": GeminiProvider(), "grok": GrokProvider()}
 
 
 # ----------------------------------------------------------------------- pool
+def _suggest_model(models: List[Dict[str, Any]]) -> str:
+    """يفضّل موديل flash سريع، وإلا أول واحد مش قديم."""
+    if not models:
+        return ""
+    fresh = [m["id"] for m in models if not m["deprecated"]]
+    for name in fresh:
+        if "flash" in name.lower():
+            return name
+    if fresh:
+        return fresh[0]
+    return models[0]["id"]
+
+
 class ProviderPool:
     """بيدير المفاتيح والتبديل بين المزودين."""
 
@@ -270,6 +313,25 @@ class ProviderPool:
         if last_error is None:
             raise ProviderError("مفيش أي مفتاح متسجل. ضيف مفتاح من الإعدادات.", "auth")
         raise ProviderError(f"كل المفاتيح فشلت. آخر خطأ: {last_error}", last_error.kind, last_error.status)
+
+    def fetch_models(self, provider: str) -> Dict[str, Any]:
+        """قائمة الموديلات المتاحة على أول مفتاح للمزود."""
+        if provider not in PROVIDERS:
+            raise ProviderError("مزود غير معروف.", "error")
+        cfg = self._provider_cfg(provider)
+        keys = self._keys(provider)
+        if not keys:
+            raise ProviderError("مفيش مفتاح متسجل للمزود ده. ضيف مفتاح الأول.", "auth")
+        key = keys[0]
+        info = PROVIDERS[provider].list_models(key["key"], cfg.get("api_base") or "")
+        models = [{"id": name, "deprecated": bool(_OLD_MODEL.search(name))} for name in info.get("models", [])]
+        models.sort(key=lambda item: (item["deprecated"], item["id"]))
+        return {
+            "models": models,
+            "suggested": _suggest_model(models),
+            "key_label": key.get("label") or key.get("id", ""),
+            "count": len(models),
+        }
 
     def test_key(self, provider: str, key_id: str) -> Dict[str, Any]:
         if provider not in PROVIDERS:

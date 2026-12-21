@@ -973,6 +973,75 @@ ${JSON.stringify(partials)}`;
     return lines.join("\n");
   }
 
+
+  // ------------------------------------------------------------ جلب الموديلات
+  const SKIP_MODEL = /embedding|embed|aqa|tts|imagen|image|veo|audio|live|native-audio/i;
+  const OLD_MODEL = /(^|[-/])(1\.0|1\.5|pro-vision|-00\d)([-/]|$)/i;
+
+  async function fetchModels(provider) {
+    const hint = $("#model-hint-" + provider);
+    const select = $("#model-select-" + provider);
+    hint.hidden = false;
+    hint.textContent = "بجيب الموديلات…";
+    select.hidden = true;
+    try {
+      const key = ((state.settings.providers[provider] || {}).keys || [])[0];
+      if (!key) throw new Error("ضيف مفتاح للمزود ده الأول.");
+      let models = [];
+      if (provider === "gemini") {
+        const res = await fetch(GEMINI_BASE + "/models?pageSize=1000&key=" + encodeURIComponent(key.key));
+        if (!res.ok) throw new Error(await readError(res));
+        const data = await res.json();
+        models = (data.models || [])
+          .filter((m) => (m.supportedGenerationMethods || []).includes("generateContent"))
+          .map((m) => String(m.name || "").replace("models/", ""))
+          .filter((name) => name && !SKIP_MODEL.test(name))
+          .map((name) => ({ id: name, deprecated: OLD_MODEL.test(name) }));
+      } else {
+        const res = await fetch(GROK_BASE + "/models", { headers: { Authorization: "Bearer " + key.key } });
+        if (!res.ok) throw new Error(await readError(res));
+        const data = await res.json();
+        models = (data.data || [])
+          .map((m) => String(m.id || ""))
+          .filter((id) => id && !SKIP_MODEL.test(id))
+          .map((id) => ({ id, deprecated: OLD_MODEL.test(id) }));
+      }
+      if (!models.length) throw new Error("المزود رجع قائمة فاضية.");
+      models.sort((a, b) => Number(a.deprecated) - Number(b.deprecated) || a.id.localeCompare(b.id));
+      const suggested = models.find((m) => !m.deprecated && /flash/i.test(m.id)) || models.find((m) => !m.deprecated) || models[0];
+      hint.textContent = models.length + " موديل من مفتاح «" + (key.label || key.id) + "»";
+      renderModelSelect(provider, models, suggested ? suggested.id : "");
+    } catch (err) {
+      hint.textContent = "مش قادر أجيب الموديلات: " + err.message + " — تقدر تكتب اسم الموديل بإيدك عادي.";
+    }
+  }
+
+  function renderModelSelect(provider, models, suggested) {
+    const select = $("#model-select-" + provider);
+    const input = $("#model-" + provider);
+    clear(select);
+    select.append(el("option", { value: "", text: "اختار موديل…" }));
+    models.forEach((model) => {
+      const suffix = (model.deprecated ? " (قديم)" : "") + (model.id === suggested ? " — مقترح" : "");
+      select.append(el("option", { value: model.id, text: model.id + suffix }));
+    });
+    select.hidden = false;
+    const current = (input.value || "").trim();
+    if (!models.some((model) => model.id === current) && suggested) {
+      input.value = suggested;
+      state.settings.providers[provider].model = suggested;
+      saveSettings();
+    }
+    select.value = input.value.trim();
+    select.onchange = () => {
+      if (!select.value) return;
+      input.value = select.value;
+      state.settings.providers[provider].model = select.value;
+      saveSettings();
+      toast("الموديل اتغير لـ" + select.value);
+    };
+  }
+
   // =============================================================== الإعدادات
   function renderKeys(provider) {
     const box = $("#keys-" + provider);
@@ -1223,6 +1292,10 @@ ${JSON.stringify(partials)}`;
       state.settings.activeProvider = event.target.value;
       saveSettings();
       toast("المزود الأساسي اتغير");
+    });
+
+    $$("[data-fetch-models]").forEach((button) => {
+      button.addEventListener("click", () => fetchModels(button.dataset.fetchModels));
     });
 
     $$("[data-add-key]").forEach((button) => {

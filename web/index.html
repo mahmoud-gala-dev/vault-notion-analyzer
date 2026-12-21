@@ -222,8 +222,12 @@
           <p class="muted small">اعمل integration من notion.so/my-integrations، وشارك كل صفحة معاه (Share → Connections).</p>
           <div class="field">
             <label>التوكن</label>
-            <input id="notion-token" dir="ltr" type="password" autocomplete="off" placeholder="ntn_… أو secret_…" />
+            <div class="token-row">
+              <input id="notion-token" dir="ltr" type="password" autocomplete="off" placeholder="ntn_… أو secret_…" />
+              <a class="btn small" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">جيب المفتاح من Notion ↗</a>
+            </div>
             <span class="muted tiny" id="notion-token-state"></span>
+            <span class="muted tiny">بعد ما تعمل integration وتاخد التوكن: افتح الصفحة في Notion → ••• → Connections → ضيف الـintegration، وإلا المفتاح هيشتغل بس مش هيشوف أي صفحة.</span>
           </div>
           <div class="field">
             <label>الصفحات (ID في كل سطر)</label>
@@ -247,10 +251,13 @@
                 <h3>Gemini</h3>
                 <p class="muted tiny">مفاتيح من aistudio.google.com/apikey</p>
               </div>
-              <div class="field inline">
-                <label>الموديل</label>
+              <div class="model-row">
+                <label for="model-gemini">الموديل</label>
                 <input class="model-input" id="model-gemini" dir="ltr" />
+                <button class="btn ghost small" type="button" data-fetch-models="gemini">جلب الموديلات</button>
               </div>
+              <select class="select model-select" id="model-select-gemini" hidden></select>
+              <p class="muted tiny model-hint" id="model-hint-gemini" hidden></p>
             </div>
             <div class="keys" id="keys-gemini"></div>
             <div class="add-key">
@@ -266,10 +273,13 @@
                 <h3>Grok (xAI)</h3>
                 <p class="muted tiny">مفاتيح من console.x.ai</p>
               </div>
-              <div class="field inline">
-                <label>الموديل</label>
+              <div class="model-row">
+                <label for="model-grok">الموديل</label>
                 <input class="model-input" id="model-grok" dir="ltr" />
+                <button class="btn ghost small" type="button" data-fetch-models="grok">جلب الموديلات</button>
               </div>
+              <select class="select model-select" id="model-select-grok" hidden></select>
+              <p class="muted tiny model-hint" id="model-hint-grok" hidden></p>
             </div>
             <div class="keys" id="keys-grok"></div>
             <div class="add-key">

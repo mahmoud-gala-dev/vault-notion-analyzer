@@ -239,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._primary_key(body)
             if path == "/api/keys/test":
                 return self._test_key(body)
+            if path == "/api/models":
+                return self._fetch_models(body)
             if path == "/api/analyze":
                 return self._analyze(body)
         except (ValueError, ProviderError) as exc:
@@ -395,6 +397,15 @@ class Handler(BaseHTTPRequestHandler):
             "ok": True, "message": message, "models": info.get("models", []),
             "latency_ms": info.get("latency_ms", 0), "model_ok": info.get("model_ok", False),
         }})
+
+    def _fetch_models(self, body: Dict[str, Any]) -> None:
+        provider = str(body.get("provider") or "")
+        pool = ProviderPool(self.app.reload())
+        try:
+            data = pool.fetch_models(provider)
+        except ProviderError as exc:
+            return self._json(200, {"ok": True, "models": [], "error": str(exc)})
+        return self._json(200, {"ok": True, **data})
 
     def _update_key_status(self, provider: str, key_id: str, ok: bool, message: str) -> None:
         settings = self.app.reload()

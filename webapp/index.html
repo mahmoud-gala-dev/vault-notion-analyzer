@@ -85,6 +85,8 @@
           <b>ملاحظة:</b> Notion مش بيسمح للمتصفح يتصل بالـAPI مباشرة. صدّر من Notion
           (Export → Markdown &amp; CSV أو Markdown)، وارفع الـzip هنا أو الصق المحتوى.
         </div>
+        <a class="btn small" href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener noreferrer">جيب مفتاح Notion ↗</a>
+        <p class="muted tiny">ولازم تشارك الصفحة نفسها مع الـintegration (••• → Connections)، وإلا المفتاح مش هيشوف حاجة.</p>
         <div class="paste-box">
           <textarea id="paste-text" placeholder="الصق نص من Notion هنا…"></textarea>
           <button id="paste-add" class="btn">أضف الملصوق كمستند</button>
@@ -250,10 +252,13 @@
                 <h3>Gemini</h3>
                 <p class="muted tiny">مفاتيح من aistudio.google.com/apikey</p>
               </div>
-              <div class="field inline">
-                <label>الموديل</label>
+              <div class="model-row">
+                <label for="model-gemini">الموديل</label>
                 <input class="model-input" id="model-gemini" dir="ltr" />
+                <button class="btn ghost small" type="button" data-fetch-models="gemini">جلب الموديلات</button>
               </div>
+              <select class="select model-select" id="model-select-gemini" hidden></select>
+              <p class="muted tiny model-hint" id="model-hint-gemini" hidden></p>
             </div>
             <div class="keys" id="keys-gemini"></div>
             <div class="add-key">
@@ -269,10 +274,13 @@
                 <h3>Grok (xAI)</h3>
                 <p class="muted tiny">مفاتيح من console.x.ai</p>
               </div>
-              <div class="field inline">
-                <label>الموديل</label>
+              <div class="model-row">
+                <label for="model-grok">الموديل</label>
                 <input class="model-input" id="model-grok" dir="ltr" />
+                <button class="btn ghost small" type="button" data-fetch-models="grok">جلب الموديلات</button>
               </div>
+              <select class="select model-select" id="model-select-grok" hidden></select>
+              <p class="muted tiny model-hint" id="model-hint-grok" hidden></p>
             </div>
             <div class="keys" id="keys-grok"></div>
             <div class="add-key">
