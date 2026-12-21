@@ -248,7 +248,9 @@ class NotionClient:
         elif kind == "child_database":
             lines.append(f"### قاعدة بيانات فرعية: {payload.get('title', '')}")
         elif kind == "table":
-            pass  # الصفوف بتتقرا كأبناء
+            table = self.table_markdown(block)
+            if table:
+                lines.append(table)
         elif kind == "table_row":
             cells = [_plain(cell) for cell in payload.get("cells", [])]
             lines.append("| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |")
@@ -257,25 +259,41 @@ class NotionClient:
         elif kind == "link_to_page":
             lines.append(f"[صفحة مرتبطة]({payload.get('page_id', '')})")
 
-        if block.get("has_children") and kind not in ("child_page", "child_database"):
+        if block.get("has_children") and kind not in ("child_page", "child_database", "table"):
             child_md = self.blocks_to_markdown(self.children(block["id"]), depth + 1)
             if child_md:
                 lines.append(child_md)
 
         return "\n".join(lines)
 
+    def table_markdown(self, block: Dict[str, Any]) -> str:
+        """يحول جدول Notion لجدول Markdown بصف فاصل بعد العنوان."""
+        rows = [row for row in self.children(block["id"]) if row.get("type") == "table_row"]
+        if not rows:
+            return ""
+        out: List[str] = []
+        for index, row in enumerate(rows):
+            cells = [_plain(cell) for cell in (row.get("table_row") or {}).get("cells", [])]
+            if not cells:
+                continue
+            rendered = [cell.replace("|", "\\|").replace("\n", " ") for cell in cells]
+            out.append("| " + " | ".join(rendered) + " |")
+            if index == 0:
+                out.append("|" + "|".join(["---"] * len(rendered)) + "|")
+        return "\n".join(out)
+
     def blocks_to_markdown(self, blocks: Iterable[Dict[str, Any]], depth: int = 0) -> str:
         parts: List[str] = []
-        previous_was_row = False
         for block in blocks:
-            kind = block.get("type")
-            if kind == "table_row" and not previous_was_row:
-                parts.append("")
             md = self.block_to_markdown(block, depth)
-            if md:
+            if not md:
+                continue
+            # صفوف الجدول بتتلزق في بعضها عشان الجدول يترسم صح في Markdown
+            if block.get("type") == "table_row" and parts:
+                parts[-1] = parts[-1] + "\n" + md
+            else:
                 parts.append(md)
-            previous_was_row = kind == "table_row"
-        return "\n\n".join(part for part in parts if part).strip()
+        return "\n\n".join(parts).strip()
 
     def page_markdown(self, page_id: str) -> Document:
         page = self.get_page(page_id)

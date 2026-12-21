@@ -48,7 +48,11 @@ def _files_section(sources: Sequence[SourceResult]) -> str:
         for document in source.documents:
             tags = document.meta.get("tags") or []
             suffix = f" — وسوم: {', '.join('#' + str(t) for t in tags)}" if tags else ""
-            lines.append(f"- `{document.ref}` ({human_chars(document.chars)}){suffix}")
+            if document.title and document.title != document.ref:
+                name = f"{document.title} (`{document.ref}`)"
+            else:
+                name = f"`{document.ref}`"
+            lines.append(f"- {name} ({human_chars(document.chars)}){suffix}")
         lines.append("")
         lines.append("</details>")
         lines.append("")

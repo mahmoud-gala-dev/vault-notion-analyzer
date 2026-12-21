@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import mock_gemini  # noqa: E402
+import mock_notion  # noqa: E402
 import make_demo_vault  # noqa: E402
 from analyzer import cli  # noqa: E402
 from analyzer.chunking import build_chunks  # noqa: E402
@@ -244,6 +245,74 @@ class CliTests(unittest.TestCase):
                                      "--source", "obsidian", "--dry-run"])
         self.assertEqual(code, 2)
         self.assertIn("مفيش أي ملفات", output)
+
+
+class NotionPipelineTests(unittest.TestCase):
+    """اختبار مسار Notion كامل عبر سيرفر وهمي."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        root = Path(cls.tmp.name)
+        cls.out = root / "reports"
+
+        cls.notion_server = HTTPServer(("127.0.0.1", 0), mock_notion.Handler)
+        cls.notion_port = cls.notion_server.server_address[1]
+        threading.Thread(target=cls.notion_server.serve_forever, daemon=True).start()
+
+        cls.gemini_server = HTTPServer(("127.0.0.1", 0), mock_gemini.Handler)
+        cls.gemini_port = cls.gemini_server.server_address[1]
+        threading.Thread(target=cls.gemini_server.serve_forever, daemon=True).start()
+
+        cls.config_path = root / "config.json"
+        cls.config_path.write_text(json.dumps({
+            "notion": {
+                "api_base": f"http://127.0.0.1:{cls.notion_port}/v1",
+                "pages": [mock_notion.PAGE_ID],
+                "databases": [mock_notion.DB_ID],
+                "max_items": 10,
+            },
+            "ai": {"model": "gemini-2.5-flash"},
+        }, ensure_ascii=False), encoding="utf-8")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.notion_server.shutdown()
+        cls.gemini_server.shutdown()
+        cls.tmp.cleanup()
+
+    def test_notion_only_run(self):
+        os.environ["NOTION_TOKEN"] = "test-token"
+        os.environ["GEMINI_API_KEY"] = "test-key"
+        buffer = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buffer):
+                code = cli.main([
+                    "--config", str(self.config_path),
+                    "--project", "notion-test",
+                    "--source", "notion",
+                    "--output-dir", str(self.out),
+                    "--api-base", f"http://127.0.0.1:{self.gemini_port}/v1beta",
+                ])
+        finally:
+            os.environ.pop("NOTION_TOKEN", None)
+            os.environ.pop("GEMINI_API_KEY", None)
+
+        self.assertEqual(code, 0, buffer.getvalue())
+
+        reports = sorted(self.out.glob("notion-test-*.md"))
+        raws = sorted(self.out.glob("notion-test-*.json"))
+        self.assertEqual(len(reports), 1)
+        markdown = reports[0].read_text(encoding="utf-8")
+        self.assertIn("خطة مشروع Nile Tracker", markdown)
+        self.assertIn("مهام المشروع", markdown)
+        self.assertIn("## التناقضات", markdown)
+
+        payload = json.loads(raws[0].read_text(encoding="utf-8"))
+        notion_docs = payload["sources"]["notion"]["documents"]
+        self.assertEqual(len(notion_docs), 2)
+        self.assertEqual({doc["ref"] for doc in notion_docs},
+                         {mock_notion.PAGE_ID, mock_notion.DB_ID})
 
 
 if __name__ == "__main__":
