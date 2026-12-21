@@ -490,7 +490,7 @@
         const item = {
           id: folder.path || ".",
           title: folder.name || folder.path,
-          subtitle: `${folder.docs} مستند · ${humanChars(folder.chars)}`,
+          subtitle: `${folder.docs} مستند · ${humanChars(folder.chars)} حرف`,
           kind: "docs-folder",
           source: "local",
         };
@@ -505,7 +505,7 @@
             el("span", { class: "item-title", text: item.title }),
             el("span", { class: "item-sub", text: item.subtitle }),
           ]),
-          el("span", { class: "folder-badge docs", text: folder.docs + " 📄" }),
+          el("span", { class: "folder-badge docs", text: folder.docs + " ملف" }),
         ]));
       }
     }

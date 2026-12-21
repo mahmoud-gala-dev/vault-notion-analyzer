@@ -471,6 +471,14 @@ class Handler(BaseHTTPRequestHandler):
             paths = client.list_paths()
         except ObsidianRestError as exc:
             return self._json(200, {"ok": True, "connected": False, "error": str(exc)})
+        # اتصال ناجح: نحفظ العنوان والمفتاح عشان التحليل يستخدمهم
+        settings = self.app.reload()
+        settings.setdefault("obsidian_rest", {})
+        if str(body.get("base_url") or "").strip():
+            settings["obsidian_rest"]["base_url"] = str(body["base_url"]).strip()
+        if str(body.get("api_key") or "").strip():
+            settings["obsidian_rest"]["api_key"] = str(body["api_key"]).strip()
+        self.app.save()
         return self._json(200, {
             "ok": True, "connected": True,
             "vault_name": name or "الخزنة",

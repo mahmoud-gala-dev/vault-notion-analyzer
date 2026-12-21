@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import HTTPServer
 from pathlib import Path
@@ -231,6 +232,132 @@ class GuiTests(unittest.TestCase):
 
         status, _ = fresh.post("/api/pin", {"current": "552211", "new": "441988"})
         self.assertEqual(status, 200)
+
+    def test_6_docs_folder_scan_and_analysis(self):
+        client = self.login()
+        self.configure(client)
+        # نبني شجرة فيها توثيق وكود وصور وفولدر مستثنى
+        import os
+        root = Path(self.tmp.name) / "mixed"
+        (root / "docs").mkdir(parents=True)
+        (root / "src").mkdir()
+        (root / "node_modules").mkdir()
+        (root / "docs" / "a.md").write_text("# توثيق\nنص", encoding="utf-8")
+        (root / "docs" / "b.md").write_text("# تاني\nنص", encoding="utf-8")
+        (root / "src" / "app.py").write_text("print(1)", encoding="utf-8")
+        (root / "node_modules" / "lib.md").write_text("# مكتبة", encoding="utf-8")
+
+        status, data = client.post("/api/obsidian/scan", {"path": str(root), "excludes": []})
+        self.assertEqual(status, 200)
+        scan = data["scan"]
+        self.assertEqual(scan["total_docs"], 2)
+        self.assertEqual([(f["path"], f["docs"]) for f in scan["folders"]], [("docs", 2)])
+        self.assertEqual([e["path"] for e in scan["excluded"]], ["node_modules"])
+
+        # استثناء إضافي بيشيل فولدر التوثيق نفسه
+        status, data = client.post("/api/obsidian/scan", {"path": str(root), "excludes": ["docs"]})
+        self.assertEqual(data["scan"]["total_docs"], 0)
+        self.assertIn("docs", [e["path"] for e in data["scan"]["excluded"]])
+
+        # تحليل فولدر التوثيق بنفس مسار التحليل
+        status, job = client.post("/api/analyze", {"source": "local", "kind": "docs-folder", "id": str(root / "docs")})
+        self.assertEqual(status, 200, job)
+        job_id = job["job_id"]
+        for _ in range(60):
+            status, payload = client.get("/api/jobs/" + job_id)
+            if payload["job"]["status"] != "running":
+                break
+            time.sleep(0.2)
+        result = payload["job"]["result"]
+        self.assertEqual(payload["job"]["status"], "done")
+        self.assertEqual(result["meta"]["files"], 2)
+        self.assertEqual(result["analysis"]["progress_percent"], 62)
+
+    def test_7_folder_picker_reports_cleanly(self):
+        client = self.login()
+        status, data = client.post("/api/obsidian/pick", {})
+        self.assertEqual(status, 200)
+        # في بيئة الاختبار مفيش شاشة، فالمتوقع رسالة واضحة أو إلغاء
+        self.assertTrue(data.get("cancelled") or data.get("path"))
+        if data.get("error"):
+            self.assertIsInstance(data["error"], str)
+
+    def test_8_obsidian_rest_errors_are_clear(self):
+        client = self.login()
+        status, data = client.post("/api/obsidian/test", {"base_url": "http://127.0.0.1:9", "api_key": "x"})
+        self.assertEqual(status, 200)
+        self.assertFalse(data["connected"])
+        self.assertIn("مش قادر أوصل", data["error"])
+
+    def test_9_obsidian_rest_client_against_mock_plugin(self):
+        """مسار النجاح: سيرفر بيحاكي إضافة Local REST API."""
+        from http.server import BaseHTTPRequestHandler, HTTPServer as _HTTPServer
+
+        files = {"Projects/med/README.md": "# Med\n\nتوثيق", "Projects/med/notes.md": "# ملاحظات"}
+
+        class PluginHandler(BaseHTTPRequestHandler):
+            def _json(self, payload, status=200):
+                body = json.dumps(payload).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if self.headers.get("Authorization") != "Bearer secret-key":
+                    return self._json({"error": "unauthorized"}, 401)
+                if self.path == "/":
+                    return self._json({"service": "Obsidian Local REST API", "vaultName": "خزنة الاختبار"})
+                if self.path == "/vault/":
+                    return self._json({"files": {name: "v1" for name in files}})
+                if self.path.startswith("/vault/"):
+                    name = urllib.parse.unquote(self.path[len("/vault/"):])
+                    if name in files:
+                        body = files[name].encode()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/markdown")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+                    return self._json({"error": "not found"}, 404)
+                return self._json({"files": {name: "v1" for name in files}})
+
+            def log_message(self, *args):
+                pass
+
+        plugin = _HTTPServer(("127.0.0.1", 0), PluginHandler)
+        threading.Thread(target=plugin.serve_forever, daemon=True).start()
+        base = f"http://127.0.0.1:{plugin.server_address[1]}"
+
+        client = self.login()
+        status, data = client.post("/api/obsidian/test", {"base_url": base, "api_key": "secret-key"})
+        self.assertEqual(status, 200)
+        self.assertTrue(data["connected"], data)
+        self.assertEqual(data["vault_name"], "خزنة الاختبار")
+        self.assertEqual(data["files"], 2)
+
+        status, data = client.post("/api/obsidian/vault", {"base_url": base, "api_key": "secret-key"})
+        self.assertTrue(data["connected"])
+        self.assertEqual(data["folders"], [{"path": "Projects/med", "docs": 2}])
+
+        status, data = client.post("/api/obsidian/test", {"base_url": base, "api_key": "wrong"})
+        self.assertFalse(data["connected"])
+        self.assertIn("المفتاح غلط", data["error"])
+
+        status, job = client.post("/api/analyze", {"source": "obsidian-rest", "kind": "folder",
+                                                   "id": "Projects/med"})
+        self.assertEqual(status, 200, job)
+        job_id = job["job_id"]
+        for _ in range(60):
+            status, payload = client.get("/api/jobs/" + job_id)
+            if payload["job"]["status"] != "running":
+                break
+            time.sleep(0.2)
+        self.assertEqual(payload["job"]["status"], "done", payload["job"].get("error"))
+        self.assertEqual(payload["job"]["result"]["meta"]["files"], 2)
+        plugin.shutdown()
 
 
 if __name__ == "__main__":
