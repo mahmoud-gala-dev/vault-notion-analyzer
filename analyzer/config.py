@@ -17,7 +17,7 @@ TEXT_EXTENSIONS = [
     ".md", ".markdown", ".txt", ".csv", ".json", ".yaml", ".yml", ".toml", ".ini",
     ".cfg", ".conf", ".env", ".html", ".htm", ".xml", ".sql", ".py", ".js", ".jsx",
     ".ts", ".tsx", ".css", ".scss", ".sh", ".ps1", ".bat", ".java", ".php", ".rb",
-    ".go", ".rs", ".c", ".h", ".cpp", ".cs", ".kt", ".swift", ".dart", ".vue", ".svelte",
+    ".go", ".rs", ".c", ".h", ".cpp", ".cs", ".kt", ".swift", ".dart", ".vue", ".svelte", ".canvas",
 ]
 
 DEFAULT_EXCLUDE_DIRS = [
