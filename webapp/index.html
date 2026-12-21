@@ -75,8 +75,13 @@
         </div>
         <div id="dropzone" class="dropzone" tabindex="0" role="button">
           اسحب ملفات أو <b>zip</b> هنا<br />
-          <span class="tiny">أو اضغط للاختيار — الملفات بتتقرا محليًا ومش بتترفع</span>
+          <span class="tiny">بس <b>md</b> و <b>pdf</b> — الملفات بتتقرا محليًا ومش بتترفع</span>
         </div>
+        <details class="excludes">
+          <summary class="tiny muted">استثناء فولدرات</summary>
+          <textarea id="web-excludes" dir="ltr" rows="3" placeholder="node_modules&#10;.git&#10;assets/images"></textarea>
+          <span class="tiny muted">كل سطر فولدر (اسم أو مسار) بيتخطى هو وكل اللي تحته. الافتراضي: node_modules، .git، .obsidian، dist…</span>
+        </details>
         <div class="stats" id="stats-obsidian"></div>
       </div>
 

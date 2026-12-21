@@ -21,6 +21,8 @@
     docs: { obsidian: [], notion: [] },
     source: "obsidian",
     selected: null,
+    excluded: [],
+    skippedFiles: [],
     result: null,
     cooldown: new Map(),
   };
@@ -139,6 +141,8 @@
     }
     data.activeProvider = data.activeProvider || "gemini";
     data.theme = data.theme || "auto";
+    data.obsidian = data.obsidian || {};
+    data.obsidian.excludes = Array.isArray(data.obsidian.excludes) ? data.obsidian.excludes : [];
     return data;
   }
 
@@ -152,7 +156,84 @@
     document.documentElement.dataset.theme = dark ? "dark" : "light";
   }
 
-  // ============================================================ قراءة الملفات
+  const DOC_EXT = /\.(md|markdown|pdf)$/i;
+  const PDF_MAX_BYTES = 8_000_000;
+
+  function makeDoc(path, text, source) {
+    return { path, title: path.split("/").pop().replace(/\.[^.]+$/, ""), text, chars: text.length, source };
+  }
+
+  // ---------------------------------------------------------- استخراج نص PDF
+  async function inflate(bytes, format) {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream(format));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  function unescapePdfString(raw) {
+    const body = raw.slice(1, -1);
+    const out = [];
+    for (let i = 0; i < body.length; i++) {
+      let code = body.charCodeAt(i);
+      if (code === 0x5C && i + 1 < body.length) {
+        const nxt = body[i + 1];
+        const map = { n: 10, r: 13, t: 9, b: 8, f: 12, "(": 40, ")": 41, "\\": 92 };
+        if (map[nxt] !== undefined) { out.push(String.fromCharCode(map[nxt])); i += 1; continue; }
+        if (/[0-7]/.test(nxt)) {
+          let oct = "";
+          let j = i + 1;
+          while (j < body.length && oct.length < 3 && /[0-7]/.test(body[j])) { oct += body[j]; j++; }
+          out.push(String.fromCharCode(parseInt(oct || "0", 8) & 0xff));
+          i = j - 1;
+          continue;
+        }
+        i += 1;
+        continue;
+      }
+      out.push(String.fromCharCode(code));
+    }
+    return out.join("");
+  }
+
+  async function extractPdfText(bytes) {
+    const latin = new TextDecoder("latin1");
+    const text = latin.decode(bytes);
+    const pieces = [];
+    const marker = /stream\r?\n/g;
+    let found;
+    while ((found = marker.exec(text)) !== null) {
+      const dataStart = found.index + found[0].length;
+      const endAt = text.indexOf("endstream", dataStart);
+      if (endAt < 0) break;
+      let dataEnd = endAt;
+      if (text[dataEnd - 1] === "\n") dataEnd -= 1;
+      if (text[dataEnd - 1] === "\r") dataEnd -= 1;
+      const raw = bytes.subarray(dataStart, dataEnd);
+      let content = null;
+      for (const format of ["deflate", "deflate-raw"]) {
+        try {
+          content = latin.decode(await inflate(raw, format));
+          break;
+        } catch (_) { /* مش مضغوط بالطريقة دي */ }
+      }
+      if (content === null) content = latin.decode(raw);
+      marker.lastIndex = endAt;
+      if (!/Tj|TJ/.test(content)) continue;
+      const opRe = /\((?:\\.|[^\\()])*\)\s*Tj|\[(?:[^\[\]]|\\.)*\]\s*TJ/g;
+      let op;
+      while ((op = opRe.exec(content)) !== null) {
+        const strRe = /\((?:\\.|[^\\()])*\)/g;
+        let str;
+        while ((str = strRe.exec(op[0])) !== null) {
+          const value = unescapePdfString(str[0]).trim();
+          if (value) pieces.push(value);
+        }
+      }
+      pieces.push("\n");
+    }
+    return pieces.join(" ").replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  // --------------------------------------------------------------- zip
   async function readZip(file) {
     const buffer = new Uint8Array(await file.arrayBuffer());
     const view = new DataView(buffer.buffer);
@@ -180,60 +261,120 @@
     const files = [];
     for (const entry of entries) {
       if (entry.name.endsWith("/")) continue;
-      if (!TEXT_EXT.test(entry.name)) continue;
+      if (!DOC_EXT.test(entry.name)) continue;
       const nameLen = view.getUint16(entry.localOffset + 26, true);
       const extraLen = view.getUint16(entry.localOffset + 28, true);
-      const start = entry.localOffset + 30 + nameLen + extraLen;
-      const raw = buffer.subarray(start, start + entry.compSize);
+      const startAt = entry.localOffset + 30 + nameLen + extraLen;
+      const raw = buffer.subarray(startAt, startAt + entry.compSize);
       let bytes;
       if (entry.method === 0) {
         bytes = raw;
       } else if (entry.method === 8) {
         if (typeof DecompressionStream !== "function") throw new Error("المتصفح مش بيدعم فك ضغط zip.");
-        const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-        bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        bytes = await inflate(raw, "deflate-raw");
       } else {
         continue;
       }
-      if (bytes.length > MAX_FILE_BYTES) continue;
-      files.push({ name: entry.name, text: new TextDecoder("utf-8").decode(bytes) });
+      if (bytes.length > PDF_MAX_BYTES) continue;
+      files.push({ path: entry.name, bytes });
     }
     return files;
   }
 
-  function makeDoc(path, text, source) {
-    return { path, title: path.split("/").pop().replace(/\.[^.]+$/, ""), text, chars: text.length, source };
+  // ------------------------------------------------------- الاستثناءات
+  function excludeList() {
+    const custom = ((state.settings.obsidian || {}).excludes || []).map((v) => String(v).trim().toLowerCase()).filter(Boolean);
+    return new Set([...EXCLUDED_DIRS, ...custom]);
+  }
+
+  function isExcluded(path) {
+    const parts = path.toLowerCase().split("/");
+    const list = excludeList();
+    return parts.some((part) => list.has(part));
+  }
+
+  // -------------------------------------------------- تحويل المدخلات لمستندات
+  async function ingestEntries(entries, source) {
+    const docs = [];
+    const skipped = [];
+    for (const entry of entries) {
+      if (docs.length >= MAX_DOCS) break;
+      if (!DOC_EXT.test(entry.path)) continue;
+      if (isExcluded(entry.path)) continue;
+      try {
+        let text = "";
+        if (/\.pdf$/i.test(entry.path)) {
+          text = await extractPdfText(entry.bytes);
+          if (!text.trim()) { skipped.push({ path: entry.path, reason: "PDF من غير نص (صور)" }); continue; }
+        } else {
+          text = new TextDecoder("utf-8").decode(entry.bytes);
+        }
+        docs.push(makeDoc(entry.path, text, source));
+      } catch (err) {
+        skipped.push({ path: entry.path, reason: "مش قادر أقرا الملف" });
+      }
+    }
+    return { docs, skipped };
+  }
+
+  function folderStats(docs) {
+    const map = new Map();
+    for (const doc of docs) {
+      const folder = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : ".";
+      if (!map.has(folder)) map.set(folder, { path: folder, docs: 0, chars: 0 });
+      const item = map.get(folder);
+      item.docs += 1;
+      item.chars += doc.chars;
+    }
+    return [...map.values()].sort((a, b) => b.docs - a.docs || a.path.localeCompare(b.path));
+  }
+
+  function collectExcluded(entries) {
+    const list = excludeList();
+    const map = new Map();
+    for (const entry of entries) {
+      const parts = entry.path.split("/");
+      for (let i = 0; i < parts.length - 1; i++) {
+        if (!list.has(parts[i].toLowerCase())) continue;
+        const dir = parts.slice(0, i + 1).join("/");
+        if (!map.has(dir)) map.set(dir, 0);
+        if (DOC_EXT.test(entry.path)) map.set(dir, map.get(dir) + 1);
+        break;
+      }
+    }
+    return [...map.entries()].map(([path, docs_inside]) => ({ path, docs_inside }));
+  }
+
+  async function addEntries(entries, source, label, excluded) {
+    const { docs, skipped } = await ingestEntries(entries, source);
+    if (!docs.length) {
+      toast("مفيش توثيق (md أو pdf) في اللي اخترته.", 4500);
+      return;
+    }
+    state.docs[source] = docs;
+    state.skippedFiles = skipped;
+    state.excluded = excluded || collectExcluded(entries);
+    state.scanLabel = label || "";
+    $("#vault-caption").textContent = `${label || "مستندات"} — ${docs.length} مستند في ${folderStats(docs).length} فولدر`;
+    refreshSource();
+    toast(`اتحمّل ${docs.length} مستند` + (skipped.length ? ` · ${skipped.length} PDF اتخطى` : ""));
   }
 
   async function addFiles(fileList, source) {
-    let added = 0;
-    let skipped = 0;
+    const entries = [];
     for (const file of Array.from(fileList || [])) {
       try {
         if (/\.zip$/i.test(file.name)) {
-          const entries = await readZip(file);
-          for (const entry of entries) {
-            if (state.docs[source].length >= MAX_DOCS) break;
-            state.docs[source].push(makeDoc(entry.name, entry.text, source));
-            added += 1;
-          }
-        } else if (TEXT_EXT.test(file.name)) {
-          if (file.size > MAX_FILE_BYTES) { skipped += 1; continue; }
-          const text = await file.text();
-          state.docs[source].push(makeDoc(file.name, text, source));
-          added += 1;
-        } else {
-          skipped += 1;
+          entries.push(...await readZip(file));
+        } else if (DOC_EXT.test(file.name) && file.size <= PDF_MAX_BYTES) {
+          entries.push({ path: file.webkitRelativePath || file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
         }
-      } catch (err) {
-        skipped += 1;
-      }
+      } catch (err) { /* ملف مش مقروء */ }
     }
-    if (added) toast(`اتضاف ${added} مستند`);
-    if (skipped) toast(`${skipped} ملف اتجاهل (مش نصي أو كبير)`, 4000);
-    refreshSource();
+    await addEntries(entries, source, entries.length ? "ملفات مختارة" : "");
   }
 
+  // ------------------------------------------------------------ اختيار فولدر
   async function pickFolder() {
     if (typeof window.showDirectoryPicker !== "function") {
       toast("المتصفح مش بيدعم اختيار مجلد. استخدم السحب والإفلات أو zip.", 5000);
@@ -243,51 +384,50 @@
     try {
       handle = await window.showDirectoryPicker({ mode: "read" });
     } catch (err) {
-      return; // المستخدم قفل
-    }
-    const docs = [];
-    await walkDirectory(handle, "", docs, 0);
-    if (!docs.length) {
-      toast("مفيش ملفات نصية في المجلد ده.", 4000);
       return;
     }
-    state.docs.obsidian = docs;
-    $("#vault-caption").textContent = handle.name + " — " + docs.length + " ملف";
-    refreshSource();
-    toast(`قريت ${docs.length} ملف من «${handle.name}»`);
+    const entries = [];
+    const excluded = [];
+    await walkDirectory(handle, "", entries, excluded, 0);
+    state.excluded = excluded;
+    await addEntries(entries, "obsidian", handle.name, excluded);
   }
 
-  async function walkDirectory(handle, prefix, docs, depth) {
-    if (docs.length >= MAX_DOCS || depth > 4) return;
+  async function walkDirectory(handle, prefix, entries, excluded, depth) {
+    if (entries.length >= MAX_DOCS || depth > 4) return;
     for await (const [name, child] of handle.entries()) {
-      if (docs.length >= MAX_DOCS) return;
-      if (name.startsWith(".") || EXCLUDED_DIRS.has(name.toLowerCase())) continue;
       const path = prefix ? prefix + "/" + name : name;
       if (child.kind === "directory") {
-        await walkDirectory(child, path, docs, depth + 1);
-      } else if (TEXT_EXT.test(name)) {
+        if (isExcluded(path)) {
+          excluded.push({ path, docs_inside: await countDocs(child, 0) });
+          continue;
+        }
+        await walkDirectory(child, path, entries, excluded, depth + 1);
+      } else if (DOC_EXT.test(name)) {
         try {
           const file = await child.getFile();
-          if (file.size > MAX_FILE_BYTES) continue;
-          const text = await file.text();
-          docs.push(makeDoc(path, text, "obsidian"));
+          if (file.size > PDF_MAX_BYTES) continue;
+          entries.push({ path, bytes: new Uint8Array(await file.arrayBuffer()) });
         } catch (_) { /* ملف مش مقروء */ }
       }
     }
   }
 
-  // ============================================================ قائمة العناصر
-  function groupDocs(source) {
-    const groups = new Map();
-    for (const doc of state.docs[source]) {
-      const parts = doc.path.split("/");
-      const key = parts.length > 1 ? parts[0] : "ملفات في الجذر";
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(doc);
+  async function countDocs(handle, depth) {
+    if (depth > 3) return 0;
+    let count = 0;
+    for await (const [name, child] of handle.entries()) {
+      if (child.kind === "directory") {
+        count += await countDocs(child, depth + 1);
+      } else if (DOC_EXT.test(name)) {
+        count += 1;
+      }
+      if (count >= 200) break;
     }
-    return groups;
+    return count;
   }
 
+  // ============================================================ قائمة العناصر
   function refreshSource() {
     const docs = state.docs[state.source];
     const stats = $("#stats-" + state.source);
@@ -296,9 +436,7 @@
       const chars = docs.reduce((sum, doc) => sum + doc.chars, 0);
       stats.append(el("span", { text: `${docs.length} مستند` }));
       stats.append(el("span", { text: `${humanChars(chars)} حرف` }));
-      if (state.source === "obsidian" && docs.length) {
-        stats.append(el("span", { text: `${groupDocs("obsidian").size} مجلد` }));
-      }
+      if (docs.length) stats.append(el("span", { text: `${folderStats(docs).length} فولدر` }));
     }
     renderItems();
   }
@@ -315,51 +453,71 @@
       notice.hidden = false;
       notice.className = "notice";
       notice.textContent = state.source === "obsidian"
-        ? "اختار مجلد الخزنة أو اسحب ملفات عشان تبدأ."
+        ? "اختار مجلد الخزنة أو اسحب ملفات/zip عشان تبدأ."
         : "استورد ملفات Notion أو الصق محتوى عشان تبدأ.";
       return;
     }
     notice.hidden = true;
 
-    const groups = groupDocs(state.source);
+    const folders = folderStats(docs);
     let shown = 0;
 
-    for (const [groupName, groupDocs_] of groups) {
-      const matching = groupDocs_.filter((doc) =>
-        !query || doc.path.toLowerCase().includes(query) || doc.title.toLowerCase().includes(query));
+    box.append(el("div", { class: "group-title", text: `فولدرات فيها توثيق · ${folders.length}` }));
+    for (const folder of folders) {
+      const matching = docs.filter((doc) => {
+        const dir = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : ".";
+        if (dir !== folder.path) return false;
+        return !query || doc.path.toLowerCase().includes(query) || doc.title.toLowerCase().includes(query);
+      });
       if (!matching.length) continue;
 
-      if (groups.size > 1 || groupName !== "ملفات في الجذر") {
-        const total = groupDocs_.reduce((sum, doc) => sum + doc.chars, 0);
-        box.append(el("button", {
-          class: "item" + (state.selected && state.selected.id === "group:" + groupName ? " selected" : ""),
-          type: "button",
-          onclick: () => selectItem({ kind: "folder", id: "group:" + groupName, title: groupName, subtitle: `${groupDocs_.length} ملف · ${humanChars(total)} حرف` }),
-          ondblclick: () => { selectItem({ kind: "folder", id: "group:" + groupName, title: groupName, subtitle: "" }); analyze(); },
-        }, [
-          el("span", { class: "item-icon", text: "▸" }),
-          el("span", { class: "item-text" }, [
-            el("span", { class: "item-title", text: groupName }),
-            el("span", { class: "item-sub", text: `${groupDocs_.length} ملف · ${humanChars(total)} حرف` }),
-          ]),
-        ]));
-        shown += 1;
-      }
+      const subtitle = `${folder.docs} مستند · ${humanChars(folder.chars)} حرف`;
+      const item = { kind: "folder", id: "folder:" + folder.path, title: folder.path === "." ? "ملفات في الجذر" : folder.path, subtitle };
+      box.append(el("button", {
+        class: "item" + (state.selected && state.selected.id === item.id ? " selected" : ""),
+        type: "button",
+        onclick: () => selectItem(item),
+        ondblclick: () => { selectItem(item); analyze(); },
+      }, [
+        el("span", { class: "item-icon", text: "▸" }),
+        el("span", { class: "item-text" }, [
+          el("span", { class: "item-title", text: item.title }),
+          el("span", { class: "item-sub", text: subtitle }),
+        ]),
+        el("span", { class: "folder-badge docs", text: folder.docs + " ملف" }),
+      ]));
+      shown += 1;
 
       for (const doc of matching) {
+        const fileItem = { kind: "file", id: "doc:" + doc.path, title: doc.title, subtitle: doc.path };
         box.append(el("button", {
-          class: "item" + (state.selected && state.selected.id === "doc:" + doc.path ? " selected" : ""),
+          class: "item" + (state.selected && state.selected.id === fileItem.id ? " selected" : ""),
           type: "button",
-          onclick: () => selectItem({ kind: "file", id: "doc:" + doc.path, title: doc.title, subtitle: doc.path }),
-          ondblclick: () => { selectItem({ kind: "file", id: "doc:" + doc.path, title: doc.title, subtitle: doc.path }); analyze(); },
+          onclick: () => selectItem(fileItem),
+          ondblclick: () => { selectItem(fileItem); analyze(); },
         }, [
-          el("span", { class: "item-icon", text: "≡" }),
+          el("span", { class: "item-icon", text: doc.path.toLowerCase().endsWith(".pdf") ? "▤" : "≡" }),
           el("span", { class: "item-text" }, [
             el("span", { class: "item-title", text: doc.title }),
             el("span", { class: "item-sub", text: doc.path }),
           ]),
         ]));
         shown += 1;
+      }
+    }
+
+    const excluded = state.excluded || [];
+    if (excluded.length) {
+      box.append(el("div", { class: "group-title", text: `مستثنى · ${excluded.length}` }));
+      for (const folder of excluded) {
+        box.append(el("div", { class: "item" }, [
+          el("span", { class: "item-icon", text: "✕" }),
+          el("span", { class: "item-text" }, [
+            el("span", { class: "item-title", text: folder.path }),
+            el("span", { class: "item-sub", text: folder.docs_inside ? `${folder.docs_inside} ملف توثيق جواه (اتخطى)` : "مفيش توثيق جواه" }),
+          ]),
+          el("span", { class: "folder-badge excluded", text: "مستثنى" }),
+        ]));
       }
     }
 
@@ -378,11 +536,10 @@
     if (!state.selected) return [];
     const docs = state.docs[state.source];
     if (state.selected.kind === "folder") {
-      const group = state.selected.id.replace(/^group:/, "");
+      const folder = state.selected.id.replace(/^folder:/, "");
       return docs.filter((doc) => {
-        const parts = doc.path.split("/");
-        const key = parts.length > 1 ? parts[0] : "ملفات في الجذر";
-        return key === group;
+        const dir = doc.path.includes("/") ? doc.path.slice(0, doc.path.lastIndexOf("/")) : ".";
+        return dir === folder;
       });
     }
     const path = state.selected.id.replace(/^doc:/, "");
@@ -1092,6 +1249,12 @@ ${JSON.stringify(partials)}`;
     });
   }
 
+  function fillExcludesField() {
+    const box = $("#web-excludes");
+    if (!box) return;
+    box.value = ((state.settings.obsidian || {}).excludes || []).join("\n");
+  }
+
   function fillSettings() {
     $("#model-gemini").value = state.settings.providers.gemini.model;
     $("#model-grok").value = state.settings.providers.grok.model;
@@ -1156,6 +1319,7 @@ ${JSON.stringify(partials)}`;
     $("#pin-screen").hidden = true;
     $("#app").hidden = false;
     applyTheme(state.settings.theme);
+    fillExcludesField();
     refreshSource();
     if (state.settings.pin && state.settings.pin.isDefault) {
       toast("انت داخل بالـPIN الافتراضي — غيّره من الإعدادات", 5000);
@@ -1227,8 +1391,15 @@ ${JSON.stringify(partials)}`;
     });
 
     $("#pick-folder").addEventListener("click", pickFolder);
+    $("#web-excludes").addEventListener("change", () => {
+      const lines = $("#web-excludes").value.split("\n").map((line) => line.trim()).filter(Boolean);
+      state.settings.obsidian.excludes = lines;
+      saveSettings();
+      toast("الاستثناءات اتحفظت — أعد التحميل لتطبيقها");
+    });
     $("#clear-files").addEventListener("click", () => {
       state.docs.obsidian = [];
+      state.excluded = [];
       state.selected = null;
       $("#selection-bar").hidden = true;
       $("#vault-caption").textContent = "ابدأ باختيار مجلد الخزنة أو استيراد ملفات";
